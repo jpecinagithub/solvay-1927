@@ -106,7 +106,7 @@ PEOPLE.forEach(p => {
   const b = document.createElement('button');
   b.className = 'dot'; b.textContent = p.n;
   b.style.left = 'calc(10px + (100% - 20px) * ' + (p.x/100) + ')';
-  b.style.top  = 'calc(10px + (100% - 20px) * ' + (p.y/100) + ')';
+  b.style.top  = 'calc(10px + (100% - 20px) * ' + (p.y/100 + 0.058) + ')';
   b.title = p.name; b.setAttribute('aria-label', p.name);
   b.onclick = () => open(p.n);
   wrap.appendChild(b);
