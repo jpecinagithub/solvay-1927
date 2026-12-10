@@ -36,6 +36,17 @@
        font:700 11px Helvetica,Arial,sans-serif;display:flex;align-items:center;justify-content:center;
        transition:transform .15s,background .15s;padding:0}
   .dot:hover,.dot:focus{transform:scale(1.4);background:var(--navy);outline:none;z-index:3}
+  .dot{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+  .dot.drag{cursor:grabbing;transform:scale(1.45);background:var(--navy);z-index:4}
+  .confirm-bar{display:none;justify-content:center;gap:.6rem;margin:.9rem 0 0;flex-wrap:wrap}
+  .confirm-bar.show{display:flex}
+  .confirm-bar button{padding:.65rem 1.6rem;border-radius:999px;cursor:pointer;
+        font:700 .95rem Helvetica,Arial,sans-serif}
+  #confirmBtn{background:var(--navy);color:#fff;border:1px solid var(--navy)}
+  #confirmBtn:hover{background:var(--gold);border-color:var(--gold)}
+  #copyBtn{background:transparent;color:var(--navy);border:1px solid var(--navy)}
+  .readjust{display:block;margin:.45rem auto 0;background:none;border:none;cursor:pointer;
+        color:var(--muted);font:italic .88rem Georgia,serif;text-decoration:underline}
   .caption{text-align:center;color:var(--muted);font-size:.93rem;margin:.7rem auto 0;font-style:italic;max-width:860px}
   .toolbar{position:sticky;top:0;background:var(--paper);padding:1rem 0 .8rem;z-index:5;
            display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border-bottom:1px solid var(--line)}
@@ -143,10 +154,14 @@ function render(){
     (conf.contexto ? '<p class="contexto">' + conf.contexto + '</p>' : '') +
     '<div class="photo-wrap" id="photoWrap"><img alt="Fotografía de grupo de la Conferencia Solvay de ' +
       conf.anio + '" src="data:image/jpeg;base64,' + conf.foto + '"></div>' +
+    '<div class="confirm-bar" id="confirmBar">' +
+      '<button id="confirmBtn">Confirmar</button>' +
+      '<button id="copyBtn">Copiar posiciones</button></div>' +
     '<p class="caption">' + (conPuntos
-      ? 'Pulsa sobre un número para abrir la ficha. Los números siguen el orden de izquierda a derecha en cada fila.'
+      ? 'Pulsa sobre un número para abrir la ficha. Puedes arrastrar los números con el ratón para colocarlos en su sitio; al terminar, pulsa «Confirmar» y quedarán fijos.'
       : 'Participantes según las actas de la conferencia; en esta edición no hay identificación posicional fiable de la foto.') +
     '</p>' +
+    (conPuntos ? '<button class="readjust" id="readjustBtn">Volver a ajustar los números</button>' : '') +
     '<div class="toolbar"><input id="q" type="search" placeholder="Buscar por nombre, país o logro…" aria-label="Buscar participante">' +
     '<button class="chip on" data-f="todos">Todos</button>' +
     '<button class="chip" data-f="nobel">Premios Nobel</button>' +
@@ -155,16 +170,61 @@ function render(){
     (conf.notas ? '<p class="caption">' + conf.notas + '</p>' : '');
 
   const wrap = document.getElementById('photoWrap');
+  const savedKey = 'solvay-pos-' + conf.anio;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(savedKey) || '{}'); } catch(e) {}
+  const bar = document.getElementById('confirmBar');
+  const currentPos = {};
   conf.participantes.forEach(p => {
     if (!p.pos) return;
+    const pos = saved[p.n] || p.pos;
+    currentPos[p.n] = pos.slice();
     const b = document.createElement('button');
     b.className = 'dot'; b.textContent = p.n;
-    b.style.left = 'calc(10px + (100% - 20px) * ' + (p.pos[0]/100) + ')';
-    b.style.top  = 'calc(10px + (100% - 20px) * ' + (p.pos[1]/100) + ')';
+    const place = () => {
+      b.style.left = 'calc(10px + (100% - 20px) * ' + (currentPos[p.n][0]/100) + ')';
+      b.style.top  = 'calc(10px + (100% - 20px) * ' + (currentPos[p.n][1]/100) + ')';
+    };
+    place();
     b.title = ficha(p).nombre; b.setAttribute('aria-label', ficha(p).nombre);
-    b.onclick = () => open(p.n);
+    let drag = null;
+    b.addEventListener('pointerdown', e => {
+      drag = {x: e.clientX, y: e.clientY, moved: false};
+      b.setPointerCapture(e.pointerId);
+      b.classList.add('drag');
+    });
+    b.addEventListener('pointermove', e => {
+      if (!drag) return;
+      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+      if (!drag.moved) return;
+      const r = wrap.getBoundingClientRect();
+      const px = Math.min(100, Math.max(0, (e.clientX - r.left - 10) / (r.width - 20) * 100));
+      const py = Math.min(100, Math.max(0, (e.clientY - r.top - 10) / (r.height - 20) * 100));
+      currentPos[p.n] = [Math.round(px*10)/10, Math.round(py*10)/10];
+      place();
+      bar.classList.add('show');
+    });
+    b.addEventListener('pointerup', () => {
+      b.classList.remove('drag');
+      if (drag && !drag.moved) open(p.n);
+      drag = null;
+    });
     wrap.appendChild(b);
   });
+  const confirmBtn = document.getElementById('confirmBtn');
+  if (confirmBtn) confirmBtn.onclick = () => {
+    try { localStorage.setItem(savedKey, JSON.stringify(currentPos)); } catch(e) {}
+    bar.classList.remove('show');
+  };
+  const copyBtn = document.getElementById('copyBtn');
+  if (copyBtn) copyBtn.onclick = async () => {
+    const txt = 'Posiciones Solvay ' + conf.anio + ': ' + JSON.stringify(currentPos);
+    try { await navigator.clipboard.writeText(txt); copyBtn.textContent = '¡Copiadas!'; }
+    catch(e) { prompt('Copia las posiciones:', txt); }
+    setTimeout(() => copyBtn.textContent = 'Copiar posiciones', 2000);
+  };
+  const readjust = document.getElementById('readjustBtn');
+  if (readjust) readjust.onclick = () => bar.classList.add('show');
   document.querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
     document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
     ch.classList.add('on'); filter = ch.dataset.f; renderGrid();
